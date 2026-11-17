@@ -1,0 +1,29 @@
+-- The lean relay no longer serves Git, repositories, or managed agents.
+-- Historical migrations stay in place. This step drops the tables they created.
+DROP TABLE IF EXISTS {{.Name}}__git_replication_state CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__git_replication_jobs CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__git_replica_objects CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__git_replica_jobs CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__git_replica_refs CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__git_replicas CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__forge_mirror_refs CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__forge_ci_runs CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__forge_reconciliation_cursors CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__forge_outbox CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__forge_webhook_deliveries CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__forge_object_mappings CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__forge_provider_refs CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__repository_integrations CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__forge_connections CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__forge_migrations CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__walgit_refs CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__walgit_ref_events CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__git_repository_intents CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__repository_protection CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__project_task_scopes CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__managed_agent_audit CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__managed_agent_auth_events CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__managed_agent_http_idempotency CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__managed_agent_requests CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__managed_agent_clients CASCADE;
+DROP TABLE IF EXISTS {{.Name}}__managed_agents CASCADE;

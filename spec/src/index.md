@@ -7,15 +7,13 @@ license and history.
 
 This specification is the canonical description of the relay's implemented
 behavior. It brings the protocol model, access policy, plugin registry, Buzz
-compatibility, forge integrations, deployment guidance, operational behavior,
-and deferred work into one linked mdBook.
+compatibility, deployment guidance, and operational behavior into one linked
+mdBook.
 
-The relay has three firm boundaries:
+The relay has two firm boundaries:
 
 - signed Nostr events remain authoritative for native collaboration;
-- NIP-29 permissions are enforced by the relay on every relay-hosted surface;
-- Git storage and external-provider automation are capability-selected
-  sidecars, not alternate sources of Nostr identity or authorization.
+- NIP-29 permissions are enforced by the relay on every relay-hosted surface.
 
 The Lapis defaults allow anonymous reads of public, non-hidden groups and let
 authenticated users participate in existing public groups. Group creation is

@@ -27,9 +27,8 @@ Use `just spec-serve` for a local live documentation server.
 
 Changes to relay behavior, policy, routes, event validation, persistence,
 provider capabilities, deployment configuration, bootstrap, or operational
-limits must update the owning chapter in the same Jujutsu change. Requirements
-that are intentionally not implemented belong in [Deferred forge
-work](roadmap/deferred-forge-work.md), not in current behavior prose.
+limits must update the owning chapter in the same Jujutsu change. Describe
+unimplemented behavior in the owning chapter's limitations section.
 
 Two root files remain intentional exceptions:
 

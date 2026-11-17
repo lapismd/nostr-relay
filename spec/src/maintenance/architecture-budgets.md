@@ -83,11 +83,11 @@ downward.
 
 | Rank | Layer | Packages |
 | --- | --- | --- |
-| -1 | Executables | `cmd/relay`, `cmd/forge-worker`, `cmd/local-admin`, `cmd/migrate` |
+| -1 | Executables | `cmd/relay`, `cmd/local-admin`, `cmd/migrate` |
 | 0 | Composition root | `zooid` |
-| 1 | Relay adapters | `internal/agentbunker`, `internal/blossom`, `internal/buzzcompat` |
-| 2 | Provider adapters | `internal/auth`, `internal/gitforge`, `internal/githubforge`, `modules/buzzagents/auth`, `modules/buzzagents/policy` |
-| 3 | Domain leaves | `internal/forge`, `internal/keywrap`, `internal/presence`, `internal/projecttask`, `modules/buzzagents/presence` |
+| 1 | Relay adapters | `internal/blossom`, `internal/buzzcompat` |
+| 2 | Provider adapters | `internal/auth` |
+| 3 | Domain leaves | `internal/keywrap`, `internal/presence`, `modules/buzzagents/presence` |
 | 4 | Wire format | `modules/buzzagents/protocol` |
 | 5 | Vendored transport | `internal/khatru`, `internal/khatru/blossom` |
 | 6 | Repository checks | `internal/architecture`, `internal/specdocs` |
@@ -105,12 +105,7 @@ product code is asserted.
 
 A horizontal edge between packages of equal rank inverts the documented
 ownership and must be recorded in `internal/architecture/allowlist.json` with a
-reason naming the call site. Two edges are recorded today:
-
-- `internal/auth` to `internal/gitforge`, for the `VerifyRequestAuth` call in
-  `internal/auth/service_session.go`.
-- `internal/forge` to `internal/projecttask`, for the `RepositoryCoordinate`
-  identity used by `internal/forge/types.go` and `internal/forge/types_ci.go`.
+reason naming the call site. The allowlist is empty.
 
 The allowlist may only shrink. An entry that no longer matches a real edge, or
 that has become a legitimate downward edge, fails. Adding an entry requires a
@@ -128,10 +123,6 @@ may only be imported by `internal/auth`. This makes the promise in
 [Architecture](../architecture.md) and [`UPSTREAM.md`](../../../UPSTREAM.md)
 that provider types do not leave their adapter a checked property rather than a
 review convention.
-
-Containment of `internal/githubforge` response types is not checked here. It is
-a type-level promise, and the `zooid` composition root legitimately wires that
-backend, so an import graph cannot express it.
 
 ## Commands
 

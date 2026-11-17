@@ -83,6 +83,5 @@ management and administrative NIP-29 actions. The special `[roles.member]`
 section supplies defaults for relay users. Arbitrary role names do not grant
 new behavior unless relay policy maps them to a capability.
 
-Project and forge event graphs derive repository and origin group scope without
-mutating signed events. Those rules are defined in [Projects, tasks, and pull
-requests](../protocol/projects-tasks-and-pull-requests.md).
+Group membership and metadata remain the authorization source for group-scoped
+events. Historical repository events stay stored under that ordinary policy.

@@ -32,8 +32,8 @@ Lapis verifies signature, age, exact URL/method, payload hash, and replay for pr
 
 | Source requirement | Lapis behavior | Classification | Reason and compatibility impact | Evidence/status |
 | --- | --- | --- | --- | --- |
-| Generic HTTP endpoints verify the request-bound authorization event. | Git credential-helper exchange additionally issues a short-lived repository credential after NIP-98; browser and API routes use exact generic request binding. | Protocol profile | The helper token flow is Lapis-specific, while its initial authorization event remains NIP-98 compatible. | `internal/buzzcompat/handler.go`, `internal/gitforge/auth.go`, `src/registry/nip29-data-source.ts` |
+| Generic HTTP endpoints verify the request-bound authorization event. | Buzz HTTP, Blossom, and human auth routes verify a request-bound NIP-98 event. The relay does not issue Git credentials. | Implemented for relay HTTP | Authorization stays bound to the URL, method, and payload. | `internal/auth/request_auth.go`, `internal/buzzcompat/handler.go` |
 
 ## Evidence and refresh
 
-Primary evidence: `internal/buzzcompat/handler.go`, `internal/gitforge/auth.go`, `src/registry/nip29-data-source.ts`. Re-audit this page when the pinned source, NIP-11 advertising, relevant validators, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are recorded separately and do not change runtime behavior by documentation alone.
+Primary evidence: `internal/auth/request_auth.go`, `internal/buzzcompat/handler.go`. Re-audit this page when the pinned source, NIP-11 advertising, relevant validators, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are recorded separately and do not change runtime behavior by documentation alone.

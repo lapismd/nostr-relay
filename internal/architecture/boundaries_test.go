@@ -122,7 +122,7 @@ var providerSDKs = []string{
 // TestProviderSDKContainment keeps credential-provider SDKs inside the package
 // that adapts them, so the rest of the tree depends on provider-neutral types.
 //
-// This covers third-party SDKs only. Containment of internal/githubforge response
+// This covers third-party SDKs only. Auth provider response types stay inside
 // types is a type-level promise an import graph cannot express, because the zooid
 // composition root legitimately wires that backend.
 func TestProviderSDKContainment(t *testing.T) {

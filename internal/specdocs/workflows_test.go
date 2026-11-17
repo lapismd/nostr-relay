@@ -87,7 +87,7 @@ func readRepoFile(t *testing.T, rel string) string {
 func assertLocalCIScripts(t *testing.T) {
 	t.Helper()
 	verify := readScript(t, "ci-verify.sh")
-	requireContains(t, verify, "gofmt -l -s cmd internal modules zooid testdata")
+	requireContains(t, verify, "gofmt -l -s cmd internal modules zooid")
 	requireContains(t, verify, "GOWORK=off go test ./internal/specdocs")
 	requireContains(t, verify, "GOWORK=off go test ./internal/architecture")
 	requireContains(t, verify, "GOWORK=off go test ./...")
@@ -101,10 +101,6 @@ func assertLocalCIScripts(t *testing.T) {
 	integration := readScript(t, "ci-integration.sh")
 	requireContains(t, integration, "./scripts/ci-images.sh fixtures")
 	requireContains(t, integration, "go test -tags=integration ./zooid/")
-	requireContains(t, integration, "-tags=github_integration")
-	requireContains(t, integration, "-run '^TestGitHubForgeDockerLane$'")
-	requireContains(t, integration, "-tags=walgit_integration")
-	requireContains(t, integration, "-run '^TestWalGitObjectStoreRecovery$'")
 
 	image := readScript(t, "ci-image.sh")
 	requireContains(t, image, "--target relay")
@@ -113,10 +109,7 @@ func assertLocalCIScripts(t *testing.T) {
 	images := readScript(t, "ci-images.sh")
 	requireContains(t, images, "lapis-relay-ci:local")
 	requireContains(t, images, "docker/Dockerfile.ci")
-	requireContains(t, images, "lapis-walgit:local")
-	requireContains(t, images, "third_party/walgit/Containerfile")
-	requireContains(t, images, "lapis-fake-github:forge-integration")
-	requireContains(t, images, "testdata/fakegithub/Dockerfile")
+	requireContains(t, images, "No extra fixture images")
 
 	inImage := readScript(t, "ci-in-image.sh")
 	requireContains(t, inImage, "lapis-relay-ci:local")

@@ -6,8 +6,6 @@ cd "$repo_root"
 
 target="${1:-all}"
 ci_image="${LAPIS_RELAY_CI_IMAGE:-lapis-relay-ci:local}"
-walgit_image="${LAPIS_WALGIT_IMAGE:-lapis-walgit:local}"
-fake_github_image="${LAPIS_FAKE_GITHUB_IMAGE:-lapis-fake-github:forge-integration}"
 
 build_image() {
 	tag=$1
@@ -27,8 +25,9 @@ build_toolchain() {
 }
 
 build_fixtures() {
-	build_image "$walgit_image" --file third_party/walgit/Containerfile .
-	build_image "$fake_github_image" --file testdata/fakegithub/Dockerfile testdata/fakegithub
+	# The lean relay has no sidecar fixture images. The target stays so CI
+	# and local `just ci` keep one image-build entry point.
+	echo "No extra fixture images"
 }
 
 case "$target" in
