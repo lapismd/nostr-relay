@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"zooid/internal/gitforge"
 )
 
 func (service *Service) issueNostrChallenge(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +53,7 @@ func (service *Service) loginWithNostr(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expectedURL := strings.TrimRight(service.Config.PublicURL, "/") + "/api/auth/nostr/login"
-	authEvent, err := gitforge.VerifyRequestAuth(r, expectedURL, body, service.Now())
+	authEvent, err := VerifyRequestAuth(r, expectedURL, body, service.Now())
 	if err != nil {
 		writeAuthError(w, http.StatusUnauthorized, "invalid_nostr_auth")
 		return

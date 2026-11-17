@@ -118,7 +118,7 @@ func TestEventsUsesPublishPipeline(t *testing.T) {
 func TestEventsRejectsBuzzEphemeralKindsOverHTTP(t *testing.T) {
 	now := time.Unix(1_750_000_000, 0)
 	secret := nostr.Generate()
-	for _, kind := range []nostr.Kind{20001, 20002, 24200} {
+	for _, kind := range []nostr.Kind{20001, 20002} {
 		t.Run(strconv.Itoa(int(kind)), func(t *testing.T) {
 			event := signedEvent(t, secret, kind, "online", now)
 			body, err := json.Marshal(event)

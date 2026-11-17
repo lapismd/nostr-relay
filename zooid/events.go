@@ -22,7 +22,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/prometheus/client_golang/prometheus"
 	"zooid/internal/khatru"
-	"zooid/internal/projecttask"
 )
 
 // Global Squirrel builder with Dollar placeholder format for PostgreSQL
@@ -621,7 +620,7 @@ func (events *EventStore) saveEventWith(ctx context.Context, runner squirrel.Bas
 }
 
 func isIndexedTagKey(key string) bool {
-	return len(key) == 1 || key == projecttask.TagBuzzChannel
+	return len(key) == 1
 }
 
 func (events *EventStore) ReplaceEvent(evt nostr.Event) ([]nostr.Event, error) {

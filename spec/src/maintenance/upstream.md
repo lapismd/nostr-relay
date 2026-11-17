@@ -25,6 +25,5 @@ counted-line budgets, so a refresh that changes the inherited file set must
 update it in the same change. See
 [Architecture budgets](architecture-budgets.md).
 
-Provider upgrades also follow the checklists in [Capability-based forge
-architecture](../forge/capabilities.md), [WalGit integration](../forge/walgit.md),
-and [GitHub integration](../forge/github.md).
+Application-auth provider upgrades stay inside `internal/auth`. The relay does
+not host Git or a managed-agent bunker.

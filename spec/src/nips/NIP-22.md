@@ -32,8 +32,8 @@ Relay project policy validates task and pull-request ancestry. Community creates
 
 | Source requirement | Lapis behavior | Classification | Reason and compatibility impact | Evidence/status |
 | --- | --- | --- | --- | --- |
-| Root and parent tag sets consistently identify a supported target. | Relay validation is implemented for group forum and project work-item targets; arbitrary comment roots receive generic transport only. | Partial implementation | Supported roots are stricter and deterministic; other NIP-22 applications receive no semantic validation. | `internal/projecttask/model.go`, `src/protocol/nip29.ts`, `src/projects/data-source.ts` |
+| Root and parent tag sets consistently identify a supported target. | Group-scoped comments follow NIP-29 visibility. Other comment roots are stored as ordinary events. | Partial implementation | The relay does not add project-work-item comment validation. | `zooid/groups.go` |
 
 ## Evidence and refresh
 
-Primary evidence: `internal/projecttask/model.go`, `src/protocol/nip29.ts`, `src/projects/data-source.ts`. Re-audit this page when the pinned source, NIP-11 advertising, relevant validators, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are recorded separately and do not change runtime behavior by documentation alone.
+Primary evidence: `zooid/groups.go`. Re-audit this page when the pinned source, NIP-11 advertising, relevant validators, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are recorded separately and do not change runtime behavior by documentation alone.

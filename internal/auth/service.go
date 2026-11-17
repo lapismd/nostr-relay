@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"zooid/internal/forge"
 )
 
 const (
@@ -60,13 +59,13 @@ type browserOriginRule struct {
 func (service *Service) GitHubCredentialMode(ctx context.Context, pubkey nostr.PubKey) (string, error) {
 	credential, err := service.Store.GitHubCredentialByPubkey(ctx, pubkey)
 	if errors.Is(err, ErrNotFound) || err == nil && credential.Status == "disconnected" {
-		return forge.CredentialSystem, nil
+		return "system", nil
 	}
 	if err != nil {
 		return "", err
 	}
 	if credential.Status == "active" || credential.Status == "reconnect_required" {
-		return forge.CredentialUser, nil
+		return "user", nil
 	}
 	return "", errors.New("invalid GitHub credential status")
 }

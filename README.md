@@ -10,11 +10,9 @@ The canonical functional documentation is the linked mdBook under
 
 - relay architecture, transports, NIP-29 policy, and configuration;
 - Google, GitHub, and Nostr application auth, managed keys, passkeys, and NIP-46 signing;
-- Buzz-compatible projects, tasks, pull requests, HTTP, and Blossom behavior;
-- capability-based WalGit and GitHub forge integrations;
-- clean-boot data population, Cloudflare R2 deployment, local RustFS testing,
-  observability, verification, and deferred work; and
-- upstream maintenance and historical compatibility audits.
+- Buzz-compatible HTTP, Blossom, and plugin-registry behavior;
+- clean-boot data population, deployment, observability, and verification; and
+- upstream maintenance.
 
 Use [the specification summary](spec/src/SUMMARY.md) as the complete index.
 The fork provenance, upstream pin, and local patch map remain in
@@ -30,14 +28,12 @@ cp .env.example .env
 docker compose up --build
 ```
 
-This starts PostgreSQL, the relay, private WalGit, and RustFS. RustFS is the
-local S3-compatible object-store fixture; production WalGit storage is designed
-for a private Cloudflare R2 bucket through provider-neutral `LAPIS_S3_*`
-variables. A clean boot creates infrastructure and relay-owned state only;
-application data is published later as signed Nostr events.
+This starts PostgreSQL and the relay. A clean boot creates infrastructure and
+relay-owned state only; application data is published later as signed Nostr
+events.
 
 Read [deployment and local testing](spec/src/operations/deployment.md) before
-configuring WalGit, GitHub, external workers, or R2.
+configuring application authentication.
 
 ## Development
 
@@ -48,21 +44,19 @@ just ci-images
 just ci
 ```
 
-`just ci-images` builds the reusable toolchain and fixture images that
-GitHub Actions also uses: `lapis-relay-ci:local`, `lapis-walgit:local`,
-and `lapis-fake-github:forge-integration`. `just ci` then runs verify
-inside the toolchain image plus the tagged Docker and Trivy gates. Run
-those before pushing workflow or integration changes.
+`just ci-images` builds the reusable toolchain image that GitHub Actions
+also uses: `lapis-relay-ci:local`. `just ci` then runs verify inside that
+image plus the Docker integration and Trivy gates. Run those before
+pushing workflow or integration changes.
 
 Build the documentation with `just spec-build` or serve it locally with
 `just spec-serve`. Generated HTML under `spec/book` is disposable and is not
 committed.
 
-Build the relay and forge-worker images locally with:
+Build the relay image locally with:
 
 ```sh
 docker build --target relay --tag lapis-relay:local .
-docker build --target forge-worker --tag lapis-forge-worker:local .
 ```
 
 ## Continuous integration and public image
@@ -86,9 +80,7 @@ produces `edge`; every build produces a `sha-<40-character-commit>` tag;
 version releases additionally produce `<major>.<minor>.<patch>`,
 `<major>.<minor>`, and `latest`.
 
-The image is the Dockerfile `relay` target. The forge-worker binary is in
-the same image; override `LAPIS_PROCESS_BIN=/bin/lapis-forge-worker` when a
-separate worker process is required.
+The image is the Dockerfile `relay` target.
 
 Production deployments should select a version and pin the resolved
 manifest digest. GitHub keeps container-package visibility separate from

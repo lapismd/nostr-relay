@@ -32,8 +32,8 @@ Lapis validates repository, task, pull-request, status, comment, and deletion su
 
 | Source requirement | Lapis behavior | Classification | Reason and compatibility impact | Evidence/status |
 | --- | --- | --- | --- | --- |
-| NIP-34 defines a broad Git collaboration event graph. | Tasks and pull requests are supported; patch application, repository-state events, and some SDK flows remain deferred. | Partial implementation | Supported events are wire-compatible, but clients must not expect complete NIP-34 workflows. | `internal/projecttask`, `spec/src/protocol/projects-tasks-and-pull-requests.md`, `src/projects` |
+| NIP-34 defines a broad Git collaboration event graph. | The lean relay stores these events under ordinary relay policy and does not host repositories, patches, or pull-request workflows. | Transport only | Clients must not expect Git collaboration from this relay. | `zooid/events.go` |
 
 ## Evidence and refresh
 
-Primary evidence: `internal/projecttask`, `spec/src/protocol/projects-tasks-and-pull-requests.md`, `src/projects`. Re-audit this page when the pinned source, NIP-11 advertising, relevant validators, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are recorded separately and do not change runtime behavior by documentation alone.
+Primary evidence: `zooid/events.go`. Re-audit this page when the pinned source, NIP-11 advertising, relevant validators, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are recorded separately and do not change runtime behavior by documentation alone.

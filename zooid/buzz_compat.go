@@ -2,12 +2,28 @@ package zooid
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"fiatjaf.com/nostr"
 	"zooid/internal/buzzcompat"
 	"zooid/internal/khatru"
 )
+
+type authenticatedPrincipal struct {
+	PubKey nostr.PubKey
+}
+
+type authenticatedPrincipalContextKey struct{}
+
+func withAuthenticatedPrincipal(ctx context.Context, principal authenticatedPrincipal) context.Context {
+	return context.WithValue(ctx, authenticatedPrincipalContextKey{}, principal)
+}
+
+func principalFromContext(ctx context.Context) (authenticatedPrincipal, bool) {
+	principal, ok := ctx.Value(authenticatedPrincipalContextKey{}).(authenticatedPrincipal)
+	return principal, ok
+}
 
 func withAuthenticatedPubkey(ctx context.Context, pubkey nostr.PubKey) context.Context {
 	return withAuthenticatedPrincipal(ctx, authenticatedPrincipal{PubKey: pubkey})
@@ -25,11 +41,17 @@ func authenticatedPubkey(ctx context.Context) (nostr.PubKey, bool) {
 // upstream-derived relay and Lapis's Buzz transport adapter.
 func enableBuzzCompatibility(instance *Instance) {
 	instance.Relay.Info.AddSupportedNIP("98")
-	instance.Relay.Info.AddSupportedNIPs([]string{"29", "44", "AA", "AE", "AM", "AO", "AP", "OA"})
+	instance.Relay.Info.AddSupportedNIPs([]string{"29", "44"})
 	base := instance.Relay.Router()
 	backend := buzzcompat.Backend{
 		Authenticate: func(ctx context.Context, auth buzzcompat.HTTPAuth) (context.Context, error) {
-			return instance.Agents.AuthenticateHTTP(ctx, auth.PubKey, auth.SignedAt, auth.AuthTag)
+			if instance.Management.PubkeyIsBanned(auth.PubKey) {
+				return nil, errors.New("pubkey is banned")
+			}
+			if !instance.Config.Policy.Open && !instance.Management.IsMember(auth.PubKey) {
+				return nil, errors.New("relay membership is required")
+			}
+			return withAuthenticatedPubkey(ctx, auth.PubKey), nil
 		},
 		WithAuthenticatedPubkey: withAuthenticatedPubkey,
 		AuthorizeQuery:          instance.OnRequest,
@@ -54,14 +76,6 @@ func enableBuzzCompatibility(instance *Instance) {
 			instance.Relay.BroadcastEvent(event)
 		},
 		NIP11: instance.Relay.HandleNIP11,
-	}
-	if instance.GitForge != nil {
-		backend.GitHTTP = instance.GitForge.ServeGitHTTP
-		backend.RepositoryAPI = instance.GitForge.ServeRepositoryAPI
-		backend.PullRequestAPI = instance.GitForge.ServePullRequestAPI
-		backend.WalGitEvents = instance.GitForge.ServeWalGitEvents
-		backend.ForgeAPI = instance.GitForge.ServeForgeAPI
-		backend.GitHubWebhook = instance.GitForge.ServeGitHubWebhook
 	}
 	handler := buzzcompat.New(backend)
 	instance.Relay.SetRouter(handler.Wrap(base))

@@ -32,8 +32,8 @@ Lapis validates and stores project heads and deletion, resolves project/task/rep
 
 | Source requirement | Lapis behavior | Classification | Reason and compatibility impact | Evidence/status |
 | --- | --- | --- | --- | --- |
-| Buzz associates projects and repositories through the `#buzz-channel` convention. | Lapis accepts that convention and adds an explicit clone-less `30617` Project Task Anchor marker to give task-only projects a stable NIP-34 coordinate. | Additive extension | Buzz projects remain readable; Lapis-aware clients can distinguish a task anchor from a Git repository without string inference. | `internal/projecttask`, `spec/src/protocol/projects-tasks-and-pull-requests.md`, Community `src/projects` |
+| Buzz associates projects and repositories through the `#buzz-channel` convention. | The lean relay stores these events under ordinary relay policy and does not index or reduce project graphs. | Transport only | Clients must not expect project, task, or repository workflows from this relay. | `zooid/events.go` |
 
 ## Evidence and refresh
 
-Primary evidence: `internal/projecttask`, `spec/src/protocol/projects-tasks-and-pull-requests.md`, Community `src/projects`. Re-audit this page when the pinned Buzz source, NIP-11 advertising, protocol module, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are tracked separately and never activate runtime behavior by documentation alone.
+Primary evidence: `zooid/events.go`. Re-audit this page when the pinned Buzz source, NIP-11 advertising, protocol module, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are tracked separately and never activate runtime behavior by documentation alone.

@@ -2,12 +2,10 @@ package zooid
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
 	"fiatjaf.com/nostr"
-	"zooid/buzzagents/protocol"
 	"zooid/internal/khatru"
 )
 
@@ -147,59 +145,6 @@ func TestInstance_OpenRelayAcceptsAuthenticatedNIP17GiftWrap(t *testing.T) {
 	instance.Config.Policy.Open = false
 	if reject, _ := instance.OnEvent(ctx, event); !reject {
 		t.Fatal("closed relay must retain its recipient membership gate")
-	}
-}
-
-func TestInstanceTreatsBuzzAgentDefinitionsAsGlobal(t *testing.T) {
-	secret := nostr.Generate()
-	config := &Config{}
-	config.Policy.Open = true
-	config.Groups.Enabled = true
-	management := &ManagementStore{Config: config, cachesWarmed: true}
-	groups := &GroupStore{Config: config, Management: management, cachesWarmed: true}
-	agents := NewAgentPolicy(config, management, groups)
-	instance := &Instance{Config: config, Management: management, Groups: groups, Agents: agents}
-	ctx := withAuthenticatedPrincipal(t.Context(), authenticatedPrincipal{PubKey: secret.Public()})
-	event := nostr.Event{
-		Kind: protocol.KindPersona, PubKey: secret.Public(),
-		Tags: nostr.Tags{{"d", "reviewer"}, {"h", "metadata-only"}}, Content: `{"display_name":"Reviewer"}`,
-	}
-	if reject, reason := instance.OnEvent(ctx, event); reject {
-		t.Fatalf("global Buzz agent definition was channel-scoped: %s", reason)
-	}
-}
-
-func TestInstanceAppliesPersonaVisibilityBeforeLimit(t *testing.T) {
-	instance := createTestInstance()
-	instance.Config.Policy.Open = true
-	instance.Agents = NewAgentPolicy(instance.Config, instance.Management, instance.Groups)
-	instance.Agents.Events = instance.Events
-	reader := nostr.Generate().Public()
-
-	for index, shared := range []bool{true, false, false} {
-		owner := nostr.Generate()
-		tags := nostr.Tags{{"d", fmt.Sprintf("persona-%d", index)}}
-		if shared {
-			tags = append(tags, nostr.Tag{"shared", "true"})
-		}
-		event := nostr.Event{
-			Kind: protocol.KindPersona, CreatedAt: nostr.Timestamp(100 + index),
-			Tags: tags, Content: `{"display_name":"Persona"}`,
-		}
-		event.Sign(owner)
-		if err := instance.Events.StoreEvent(event); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	var events []nostr.Event
-	for event := range instance.QueryStored(withAuthenticatedPubkey(t.Context(), reader), nostr.Filter{
-		Kinds: []nostr.Kind{protocol.KindPersona}, Limit: 1,
-	}) {
-		events = append(events, event)
-	}
-	if len(events) != 1 || exactTag(events[0].Tags, "shared") != "true" {
-		t.Fatalf("limited persona query returned %#v, want the older shared head", events)
 	}
 }
 
@@ -738,21 +683,31 @@ func TestOnEventSaved_LeaveRequest(t *testing.T) {
 }
 
 func TestQueryStoredReleasesConnectionBeforeReadPolicy(t *testing.T) {
-	policy, groups := createProjectTaskTestPolicy(t, "agent-history", true)
+	instance := createTestInstance()
+	instance.Config.Policy.Open = true
 	reader := nostr.Generate()
-	addProjectTaskTestMember(groups, "agent-history", reader.Public())
-	event := signedEvent(reader, 10, nostr.KindSimpleGroupChatMessage, nostr.Tags{{"h", "agent-history"}})
-	if err := policy.Events.SaveEvent(event); err != nil {
+	instance.Groups.metadataCache.Store("history", &groupMetaCache{
+		found: true,
+		event: nostr.Event{Kind: nostr.KindSimpleGroupMetadata, Tags: nostr.Tags{{"d", "history"}}},
+	})
+	event := nostr.Event{
+		Kind: nostr.KindSimpleGroupChatMessage, CreatedAt: 10,
+		Tags: nostr.Tags{{"h", "history"}}, Content: "hello",
+	}
+	event.Sign(reader)
+	if err := instance.Events.SaveEvent(event); err != nil {
 		t.Fatal(err)
 	}
-	instance := &Instance{Config: policy.Events.Config, Events: policy.Events, Groups: groups, ProjectTasks: policy}
 	pool := GetDb()
 	previous := pool.Stats().MaxOpenConnections
 	pool.SetMaxOpenConns(1)
 	defer pool.SetMaxOpenConns(previous)
 	ctx, cancel := context.WithTimeout(withAuthenticatedPubkey(t.Context(), reader.Public()), time.Second)
 	defer cancel()
-	found := collectEvents(instance.QueryStored(ctx, nostr.Filter{Kinds: []nostr.Kind{nostr.KindSimpleGroupChatMessage}, Limit: 10}))
+	found := make([]nostr.Event, 0)
+	for event := range instance.QueryStored(ctx, nostr.Filter{Kinds: []nostr.Kind{nostr.KindSimpleGroupChatMessage}, Limit: 10}) {
+		found = append(found, event)
+	}
 	if len(found) != 1 {
 		t.Fatalf("history returned %d events with one database connection; expected 1", len(found))
 	}

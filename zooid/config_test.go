@@ -39,43 +39,6 @@ func TestLoadConfig_AnonymousReadDefaultsOnAndCanBeDisabled(t *testing.T) {
 	}
 }
 
-func TestConfigAgentBunkerDefaultsAndValidation(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "relay.toml")
-	contents := `[agents.bunker]
-enabled = true
-public_url = "https://relay.example"
-allowed_browser_origins = ["https://community.example"]
-credential_dir = "/run/secrets"
-master_key_ref = "file:agent_bunker_master_key"
-`
-	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
-		t.Fatal(err)
-	}
-	config, err := decodeConfigFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := config.validateAgentBunker(); err != nil {
-		t.Fatal(err)
-	}
-	if config.Agents.Bunker.MasterKeyVersion != "v1" || config.AgentBunkerInvitationLifetime() != 24*time.Hour || config.Agents.Bunker.MaxActivePerOwner != 10 || config.Agents.Bunker.MaxPendingPerOwner != 3 || config.Agents.Bunker.CreationsPerHour != 5 || config.Agents.Bunker.RequestsPerMinute != 120 {
-		t.Fatalf("unexpected agent bunker defaults: %+v", config.Agents.Bunker)
-	}
-	config.Agents.Bunker.AllowedBrowserOrigins = append(config.Agents.Bunker.AllowedBrowserOrigins, "http://127.0.0.1:*")
-	if err := config.validateAgentBunker(); err != nil {
-		t.Fatalf("desktop loopback origin wildcard should be allowed: %v", err)
-	}
-	config.Agents.Bunker.AllowedBrowserOrigins = []string{"https://community.example:*"}
-	if err := config.validateAgentBunker(); err == nil {
-		t.Fatal("expected non-loopback origin wildcard rejection")
-	}
-	config.Agents.Bunker.AllowedBrowserOrigins = []string{"https://community.example"}
-	config.Agents.Bunker.PublicURL = "http://relay.example"
-	if err := config.validateAgentBunker(); err == nil {
-		t.Fatal("expected insecure public URL rejection")
-	}
-}
-
 func TestConfig_IsOwner(t *testing.T) {
 	ownerPubkey := nostr.MustPubKeyFromHex("1234567890123456789012345678901234567890123456789012345678901234")
 	otherPubkey := nostr.MustPubKeyFromHex("abcdef1234567890123456789012345678901234567890123456789012345678")
@@ -251,61 +214,6 @@ func TestConfig_MemberRole(t *testing.T) {
 
 	if !config.CanInvite(anyPubkey) {
 		t.Error("Any pubkey should have member role permissions")
-	}
-}
-
-func TestGitConfigDefaultsAndValidation(t *testing.T) {
-	configDir := t.TempDir()
-	path := filepath.Join(configDir, "git.toml")
-	contents := "[git]\nenabled = true\npublic_url = \"https://relay.example/prefix\"\nbackend_url = \"http://walgit:8080\"\n"
-	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
-		t.Fatal(err)
-	}
-	config, err := decodeConfigFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := config.validateGit(); err != nil {
-		t.Fatal(err)
-	}
-	if config.GitReconcileInterval().String() != "5s" || config.Git.MaxDiffBytes != 8<<20 || config.Git.MaxDiffFiles != 2000 {
-		t.Fatalf("unexpected Git defaults: %+v", config.Git)
-	}
-
-	config.Git.BackendURL = "walgit:8080"
-	if err := config.validateGit(); err == nil {
-		t.Fatal("expected invalid backend URL")
-	}
-	config.Git.BackendURL = "http://walgit:8080"
-	config.Git.ReconcileInterval = "0s"
-	if err := config.validateGit(); err == nil {
-		t.Fatal("expected invalid reconcile interval")
-	}
-}
-
-func TestGitHubConfigSupportsGitHubOnlyAndValidatesSecretDirectory(t *testing.T) {
-	configDir := t.TempDir()
-	path := filepath.Join(configDir, "github.toml")
-	contents := "[git]\nenabled = true\npublic_url = \"https://relay.example\"\n\n[github]\nenabled = true\n"
-	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
-		t.Fatal(err)
-	}
-	config, err := decodeConfigFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := config.validateGit(); err != nil {
-		t.Fatalf("GitHub-only forge must not require WalGit: %v", err)
-	}
-	if err := config.validateGitHub(); err != nil {
-		t.Fatal(err)
-	}
-	if config.GitHub.CredentialDir != "/run/secrets" || config.GitHubWorkerInterval().String() != "2s" || config.GitHubReconcileInterval().String() != "5m0s" {
-		t.Fatalf("unexpected GitHub defaults: %+v", config.GitHub)
-	}
-	config.GitHub.CredentialDir = "relative"
-	if err := config.validateGitHub(); err == nil {
-		t.Fatal("expected relative credential directory rejection")
 	}
 }
 

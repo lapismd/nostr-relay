@@ -11,8 +11,9 @@ import (
 	"net/http"
 	"net/url"
 	"time"
-	"zooid/internal/forge"
 )
+
+var ErrGitHubUserReconnectRequired = errors.New("GitHub user authorization must be reconnected")
 
 func (service *Service) ResolveGitHubUserToken(ctx context.Context, pubkey nostr.PubKey) (string, error) {
 	service.refreshMu.Lock()
@@ -22,13 +23,13 @@ func (service *Service) ResolveGitHubUserToken(ctx context.Context, pubkey nostr
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return "", err
 		}
-		return "", forge.ErrGitHubUserReconnectRequired
+		return "", ErrGitHubUserReconnectRequired
 	}
 	codec := CredentialCodec{Wrapper: service.Wrapper}
 	accessToken, err := codec.Decrypt(credential.AccountID, "github-access", credential.EncryptedAccessToken)
 	if err != nil || accessToken == "" {
 		_ = service.Store.UpdateGitHubCredentialStatus(ctx, credential.AccountID, "reconnect_required", service.Now())
-		return "", forge.ErrGitHubUserReconnectRequired
+		return "", ErrGitHubUserReconnectRequired
 	}
 	if credential.AccessTokenExpiresAt.IsZero() || credential.AccessTokenExpiresAt.After(service.Now().Add(5*time.Minute)) {
 		service.audit(ctx, AuditEvent{AccountID: credential.AccountID, Pubkey: pubkey, Operation: "github_credential_resolve", GitHubActorID: credential.GitHubUserID, GitHubCredentialType: "user", Result: "success"})
@@ -38,12 +39,12 @@ func (service *Service) ResolveGitHubUserToken(ctx context.Context, pubkey nostr
 	provider, ok := service.Providers["github"].(*GitHubProvider)
 	if err != nil || refreshToken == "" || !ok {
 		_ = service.Store.UpdateGitHubCredentialStatus(ctx, credential.AccountID, "reconnect_required", service.Now())
-		return "", forge.ErrGitHubUserReconnectRequired
+		return "", ErrGitHubUserReconnectRequired
 	}
 	refreshed, err := provider.Refresh(ctx, &oauth2.Token{AccessToken: accessToken, RefreshToken: refreshToken, Expiry: credential.AccessTokenExpiresAt})
 	if err != nil {
 		_ = service.Store.UpdateGitHubCredentialStatus(ctx, credential.AccountID, "reconnect_required", service.Now())
-		return "", forge.ErrGitHubUserReconnectRequired
+		return "", ErrGitHubUserReconnectRequired
 	}
 	if refreshed.RefreshToken == "" {
 		refreshed.RefreshToken = refreshToken

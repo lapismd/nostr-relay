@@ -20,7 +20,7 @@ func main() {
 
 func run() error {
 	if len(os.Args) < 3 {
-		return errors.New("usage: local-admin {init-keys|validate-keys|backup|restore|github|doctor} <credential-directory>")
+		return errors.New("usage: local-admin {init-keys|validate-keys|backup|restore|doctor} <credential-directory>")
 	}
 	dir := os.Args[2]
 	switch os.Args[1] {
@@ -28,8 +28,6 @@ func run() error {
 		return initKeys(dir)
 	case "backup", "restore":
 		return keytrRecords(dir, os.Args[1])
-	case "github":
-		return github(dir)
 	case "doctor":
 		return doctor(dir)
 	case "validate-keys":

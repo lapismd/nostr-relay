@@ -14,30 +14,12 @@ import (
 
 	"fiatjaf.com/nostr"
 	"github.com/BurntSushi/toml"
-	"zooid/internal/githubforge"
 )
 
 type Role struct {
 	Pubkeys   []string `toml:"pubkeys"`
 	CanInvite bool     `toml:"can_invite"`
 	CanManage bool     `toml:"can_manage"`
-}
-
-type GitConfig struct {
-	Enabled           bool   `toml:"enabled"`
-	PublicURL         string `toml:"public_url"`
-	BackendURL        string `toml:"backend_url"`
-	ReconcileInterval string `toml:"reconcile_interval"`
-	MaxDiffBytes      int64  `toml:"max_diff_bytes"`
-	MaxDiffFiles      int    `toml:"max_diff_files"`
-}
-
-type GitHubConfig struct {
-	Enabled           bool   `toml:"enabled"`
-	CredentialDir     string `toml:"credential_dir"`
-	WorkerInterval    string `toml:"worker_interval"`
-	ReconcileInterval string `toml:"reconcile_interval"`
-	MaxWebhookBytes   int64  `toml:"max_webhook_bytes"`
 }
 
 type OAuthProviderConfig struct {
@@ -67,27 +49,6 @@ type AuthConfig struct {
 	GitHub                OAuthProviderConfig `toml:"github"`
 	Google                OAuthProviderConfig `toml:"google"`
 	Testing               AuthTestingConfig   `toml:"testing"`
-}
-
-type AgentConfig struct {
-	Enabled                bool              `toml:"enabled"`
-	AllowOwnerAuth         bool              `toml:"allow_owner_auth"`
-	EnforceCredentialKinds bool              `toml:"enforce_credential_kinds"`
-	Bunker                 AgentBunkerConfig `toml:"bunker"`
-}
-
-type AgentBunkerConfig struct {
-	Enabled               bool     `toml:"enabled"`
-	PublicURL             string   `toml:"public_url"`
-	AllowedBrowserOrigins []string `toml:"allowed_browser_origins"`
-	CredentialDir         string   `toml:"credential_dir"`
-	MasterKeyRef          string   `toml:"master_key_ref"`
-	MasterKeyVersion      string   `toml:"master_key_version"`
-	InvitationLifetime    string   `toml:"invitation_lifetime"`
-	MaxActivePerOwner     int      `toml:"max_active_per_owner"`
-	MaxPendingPerOwner    int      `toml:"max_pending_per_owner"`
-	CreationsPerHour      int      `toml:"creations_per_hour"`
-	RequestsPerMinute     int      `toml:"requests_per_minute"`
 }
 
 type Config struct {
@@ -137,11 +98,7 @@ type Config struct {
 		CuratorRole    string `toml:"curator_role"`
 	} `toml:"registry"`
 
-	Agents AgentConfig `toml:"agents"`
-
-	Git    GitConfig    `toml:"git"`
-	GitHub GitHubConfig `toml:"github"`
-	Auth   AuthConfig   `toml:"auth"`
+	Auth AuthConfig `toml:"auth"`
 
 	Roles map[string]Role `toml:"roles"`
 
@@ -178,17 +135,8 @@ func LoadConfig(filename string) (*Config, error) {
 			return nil, fmt.Errorf("registry.curator_role is required when registry policy is enabled")
 		}
 	}
-	if err := config.validateGit(); err != nil {
-		return nil, fmt.Errorf("invalid git config in %s: %w", path, err)
-	}
-	if err := config.validateGitHub(); err != nil {
-		return nil, fmt.Errorf("invalid github config in %s: %w", path, err)
-	}
 	if err := config.validateAuth(); err != nil {
 		return nil, fmt.Errorf("invalid auth config in %s: %w", path, err)
-	}
-	if err := config.validateAgentBunker(); err != nil {
-		return nil, fmt.Errorf("invalid agents.bunker config in %s: %w", path, err)
 	}
 
 	secret, err := nostr.SecretKeyFromHex(config.Secret)
@@ -209,23 +157,6 @@ func LoadConfig(filename string) (*Config, error) {
 func decodeConfigFile(path string) (Config, error) {
 	var config Config
 	config.Policy.AnonymousRead = true
-	config.Agents.Enabled = true
-	config.Agents.AllowOwnerAuth = true
-	config.Agents.EnforceCredentialKinds = true
-	config.Agents.Bunker.CredentialDir = "/run/secrets"
-	config.Agents.Bunker.MasterKeyVersion = "v1"
-	config.Agents.Bunker.InvitationLifetime = "24h"
-	config.Agents.Bunker.MaxActivePerOwner = 10
-	config.Agents.Bunker.MaxPendingPerOwner = 3
-	config.Agents.Bunker.CreationsPerHour = 5
-	config.Agents.Bunker.RequestsPerMinute = 120
-	config.Git.ReconcileInterval = "5s"
-	config.Git.MaxDiffBytes = 8 << 20
-	config.Git.MaxDiffFiles = 2000
-	config.GitHub.CredentialDir = "/run/secrets"
-	config.GitHub.WorkerInterval = "2s"
-	config.GitHub.ReconcileInterval = "5m"
-	config.GitHub.MaxWebhookBytes = 4 << 20
 	config.Auth.CredentialDir = "/run/secrets"
 	config.Auth.MasterKeyVersion = "v1"
 	config.Auth.SessionLifetime = "168h"
@@ -233,55 +164,6 @@ func decodeConfigFile(path string) (Config, error) {
 	config.Auth.ChallengeTTL = "10m"
 	_, err := toml.DecodeFile(path, &config)
 	return config, err
-}
-
-func (config *Config) validateAgentBunker() error {
-	value := config.Agents.Bunker
-	if !value.Enabled {
-		return nil
-	}
-	parsed, err := url.Parse(strings.TrimSpace(value.PublicURL))
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" ||
-		(parsed.Scheme != "https" && !(parsed.Scheme == "http" && isLocalDevelopmentHost(parsed.Hostname()))) {
-		return fmt.Errorf("public_url must be HTTPS, except for loopback development")
-	}
-	if !filepath.IsAbs(value.CredentialDir) {
-		return fmt.Errorf("credential_dir must be absolute")
-	}
-	if err := githubforge.ValidateCredentialReference(value.MasterKeyRef); err != nil {
-		return fmt.Errorf("invalid master_key_ref")
-	}
-	if strings.TrimSpace(value.MasterKeyVersion) == "" {
-		return fmt.Errorf("master_key_version is required")
-	}
-	if duration, err := time.ParseDuration(value.InvitationLifetime); err != nil || duration <= 0 {
-		return fmt.Errorf("invitation_lifetime must be positive")
-	}
-	if value.MaxActivePerOwner <= 0 || value.MaxPendingPerOwner <= 0 || value.CreationsPerHour <= 0 || value.RequestsPerMinute <= 0 {
-		return fmt.Errorf("quotas and rate limits must be positive")
-	}
-	seen := map[string]struct{}{}
-	for _, raw := range value.AllowedBrowserOrigins {
-		normalized, reason := browserOriginConfigKey(raw, true)
-		switch reason {
-		case "absolute":
-			return fmt.Errorf("allowed_browser_origins entries must be absolute origins")
-		case "scheme":
-			return fmt.Errorf("allowed browser origins must use HTTPS, except for localhost development")
-		case "wildcard":
-			return fmt.Errorf("allowed browser origin wildcards must be HTTP loopback origins")
-		}
-		if _, ok := seen[normalized]; ok {
-			return fmt.Errorf("allowed browser origins must be unique")
-		}
-		seen[normalized] = struct{}{}
-	}
-	return nil
-}
-
-func (config *Config) AgentBunkerInvitationLifetime() time.Duration {
-	duration, _ := time.ParseDuration(config.Agents.Bunker.InvitationLifetime)
-	return duration
 }
 
 func (config *Config) validateAuth() error {
@@ -448,86 +330,6 @@ func (config *Config) AuthSessionIdle() time.Duration {
 
 func (config *Config) AuthChallengeTTL() time.Duration {
 	duration, _ := time.ParseDuration(config.Auth.ChallengeTTL)
-	return duration
-}
-
-func (config *Config) validateGit() error {
-	if !config.Git.Enabled {
-		return nil
-	}
-	values := map[string]string{"public_url": config.Git.PublicURL}
-	if strings.TrimSpace(config.Git.BackendURL) != "" {
-		values["backend_url"] = config.Git.BackendURL
-	} else if !config.GitHub.Enabled {
-		return fmt.Errorf("git.backend_url is required unless github is enabled")
-	}
-	for name, raw := range values {
-		parsed, err := url.Parse(strings.TrimSpace(raw))
-		if err != nil || parsed.Scheme == "" || parsed.Host == "" ||
-			(parsed.Scheme != "http" && parsed.Scheme != "https") ||
-			parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-			return fmt.Errorf("git.%s must be an absolute http(s) URL without credentials, query, or fragment", name)
-		}
-	}
-	interval, err := time.ParseDuration(config.Git.ReconcileInterval)
-	if err != nil || interval <= 0 {
-		return fmt.Errorf("git.reconcile_interval must be a positive duration")
-	}
-	if config.Git.MaxDiffBytes <= 0 {
-		return fmt.Errorf("git.max_diff_bytes must be positive")
-	}
-	if config.Git.MaxDiffFiles <= 0 {
-		return fmt.Errorf("git.max_diff_files must be positive")
-	}
-	return nil
-}
-
-func (config *Config) GitReconcileInterval() time.Duration {
-	interval, err := time.ParseDuration(config.Git.ReconcileInterval)
-	if err != nil || interval <= 0 {
-		return 5 * time.Second
-	}
-	return interval
-}
-
-func (config *Config) validateGitHub() error {
-	if !config.GitHub.Enabled {
-		return nil
-	}
-	if !config.Git.Enabled {
-		return fmt.Errorf("github.enabled requires git.enabled")
-	}
-	if !filepath.IsAbs(config.GitHub.CredentialDir) {
-		return fmt.Errorf("github.credential_dir must be absolute")
-	}
-	for name, raw := range map[string]string{
-		"worker_interval":    config.GitHub.WorkerInterval,
-		"reconcile_interval": config.GitHub.ReconcileInterval,
-	} {
-		duration, err := time.ParseDuration(raw)
-		if err != nil || duration <= 0 {
-			return fmt.Errorf("github.%s must be a positive duration", name)
-		}
-	}
-	if config.GitHub.MaxWebhookBytes <= 0 || config.GitHub.MaxWebhookBytes > 64<<20 {
-		return fmt.Errorf("github.max_webhook_bytes must be 1..=67108864")
-	}
-	return nil
-}
-
-func (config *Config) GitHubWorkerInterval() time.Duration {
-	duration, err := time.ParseDuration(config.GitHub.WorkerInterval)
-	if err != nil || duration <= 0 {
-		return 2 * time.Second
-	}
-	return duration
-}
-
-func (config *Config) GitHubReconcileInterval() time.Duration {
-	duration, err := time.ParseDuration(config.GitHub.ReconcileInterval)
-	if err != nil || duration <= 0 {
-		return 5 * time.Minute
-	}
 	return duration
 }
 

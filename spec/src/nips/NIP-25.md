@@ -32,8 +32,8 @@ Community verifies reactions, handles same-author kind-5 removal, and projects s
 
 | Source requirement | Lapis behavior | Classification | Reason and compatibility impact | Evidence/status |
 | --- | --- | --- | --- | --- |
-| A reaction references its target with standard tags. | NIP-29 group reactions must carry the target channel `h`; GitHub projection maps only the provider’s supported reaction set. | Context policy and partial projection | Public standalone reactions still transport; group-scoped and provider-backed uses are narrower. | `zooid/registry_policy.go`, `internal/githubforge/reactions.go`, `src/community/community-controller.svelte.ts` |
+| A reaction references its target with standard tags. | NIP-29 group reactions follow group visibility. The relay does not project reactions to GitHub. | Context policy | Public standalone reactions still transport. | `zooid/groups.go` |
 
 ## Evidence and refresh
 
-Primary evidence: `zooid/registry_policy.go`, `internal/githubforge/reactions.go`, `src/community/community-controller.svelte.ts`. Re-audit this page when the pinned source, NIP-11 advertising, relevant validators, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are recorded separately and do not change runtime behavior by documentation alone.
+Primary evidence: `zooid/groups.go`. Re-audit this page when the pinned source, NIP-11 advertising, relevant validators, authorization hooks, storage/query code, Community reducer, configuration, or cited tests change. Upstream changes after the pin are recorded separately and do not change runtime behavior by documentation alone.

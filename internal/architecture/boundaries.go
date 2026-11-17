@@ -30,27 +30,19 @@ const (
 // from this map fails the boundary test, so a new package must be placed
 // deliberately instead of inheriting a default.
 var packageRanks = map[string]int{
-	"cmd/forge-worker": rankBinaries,
-	"cmd/local-admin":  rankBinaries,
-	"cmd/migrate":      rankBinaries,
-	"cmd/relay":        rankBinaries,
+	"cmd/local-admin": rankBinaries,
+	"cmd/migrate":     rankBinaries,
+	"cmd/relay":       rankBinaries,
 
 	"zooid": rankZooid,
 
-	"internal/agentbunker": rankAdapter,
-	"internal/blossom":     rankAdapter,
-	"internal/buzzcompat":  rankAdapter,
+	"internal/blossom":    rankAdapter,
+	"internal/buzzcompat": rankAdapter,
 
-	"internal/auth":             rankProvider,
-	"internal/gitforge":         rankProvider,
-	"internal/githubforge":      rankProvider,
-	"modules/buzzagents/auth":   rankProvider,
-	"modules/buzzagents/policy": rankProvider,
+	"internal/auth": rankProvider,
 
-	"internal/forge":              rankLeaf,
 	"internal/keywrap":            rankLeaf,
 	"internal/presence":           rankLeaf,
-	"internal/projecttask":        rankLeaf,
 	"modules/buzzagents/presence": rankLeaf,
 
 	"modules/buzzagents/protocol": rankProtocol,

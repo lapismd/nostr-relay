@@ -12,7 +12,6 @@ import (
 	"github.com/coder/websocket"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -104,26 +103,8 @@ func api(dir, method, path string, body any) ([]byte, int, error) {
 }
 
 func doctor(dir string) error {
-	var config struct {
-		Owner string `json:"owner"`
-		Repo  string `json:"repo"`
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "github-bootstrap.json"))
-	if err != nil {
+	if _, err := readKey(dir, "operator-secret"); err != nil {
 		return err
-	}
-	if json.Unmarshal(b, &config) != nil {
-		return errors.New("invalid GitHub configuration")
-	}
-	b, status, err := api(dir, "GET", "/api/forge/repositories/"+config.Owner+"/"+config.Repo+"/health", nil)
-	if err != nil {
-		return err
-	}
-	var health struct {
-		State string `json:"state"`
-	}
-	if status != 200 || json.Unmarshal(b, &health) != nil || health.State != "ready" {
-		return errors.New("GitHub provider is not ready")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

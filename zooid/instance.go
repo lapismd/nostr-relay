@@ -2,12 +2,11 @@ package zooid
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"iter"
 	"log"
 	"net/http"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,17 +14,10 @@ import (
 	"unsafe"
 
 	"fiatjaf.com/nostr"
-	"fiatjaf.com/nostr/eventstore"
-	"fiatjaf.com/nostr/nip11"
 	"github.com/fasthttp/websocket"
 	"github.com/gosimple/slug"
 	"zooid/buzzagents/protocol"
-	"zooid/internal/agentbunker"
 	authn "zooid/internal/auth"
-	"zooid/internal/forge"
-	"zooid/internal/gitforge"
-	"zooid/internal/githubforge"
-	"zooid/internal/keywrap"
 	"zooid/internal/khatru"
 	"zooid/internal/presence"
 )
@@ -35,20 +27,16 @@ type Instance struct {
 	// signal.NotifyContext. Stored here so per-call DB timeouts in
 	// EventStore/etc. can derive from it instead of context.Background().
 	// Cancellation flows through on SIGTERM, aborting in-flight work.
-	Ctx          context.Context
-	Relay        *khatru.Relay
-	Config       *Config
-	Events       *EventStore
-	Blossom      *BlossomStore
-	Management   *ManagementStore
-	Groups       *GroupStore
-	Registry     *RegistryPolicy
-	ProjectTasks *ProjectTaskPolicy
-	GitForge     *GitForgePolicy
-	Agents       *AgentPolicy
-	Auth         *authn.Service
-	AgentBunker  *agentbunker.Service
-	Presence     *PresencePolicy
+	Ctx        context.Context
+	Relay      *khatru.Relay
+	Config     *Config
+	Events     *EventStore
+	Blossom    *BlossomStore
+	Management *ManagementStore
+	Groups     *GroupStore
+	Registry   *RegistryPolicy
+	Auth       *authn.Service
+	Presence   *PresencePolicy
 }
 
 func MakeInstance(ctx context.Context, filename string) (*Instance, error) {
@@ -58,7 +46,7 @@ func MakeInstance(ctx context.Context, filename string) (*Instance, error) {
 	}
 
 	relay := khatru.NewRelay()
-	relay.Info.Malformed = map[string]any{"lapis_runtime_snapshots": 1}
+	relay.Info.Malformed = map[string]any{}
 
 	// Enable WebSocket per-message compression (permessage-deflate).
 	// The upgrader field is unexported, so we use reflect/unsafe to set it.
@@ -113,9 +101,6 @@ func MakeInstance(ctx context.Context, filename string) (*Instance, error) {
 			return blossom.validateRegistryHeadAssets(ctx, event)
 		}
 	}
-	instance.ProjectTasks = NewProjectTaskPolicy(events, groups)
-	instance.Agents = NewAgentPolicy(config, management, groups)
-	instance.Agents.Events = events
 
 	// NIP 11 info
 
@@ -137,7 +122,9 @@ func MakeInstance(ctx context.Context, filename string) (*Instance, error) {
 
 	instance.Relay.OnConnect = instance.OnConnect
 	instance.Relay.OnDisconnect = instance.OnDisconnect
-	instance.Relay.OnAuth = instance.Agents.OnAuth
+	instance.Relay.OnAuth = func(context.Context, nostr.Event) (bool, string) {
+		return false, ""
+	}
 	instance.Relay.PreventBroadcast = instance.PreventBroadcast
 	instance.Relay.StoreEvent = instance.StoreEvent
 	instance.Relay.ReplaceEvent = instance.ReplaceEvent
@@ -175,93 +162,8 @@ func MakeInstance(ctx context.Context, filename string) (*Instance, error) {
 	}
 	instance.Presence = NewPresencePolicy(instance, presenceBackend)
 
-	if config.Agents.Bunker.Enabled {
-		credentials := githubforge.RuntimeCredentials{SecretDir: config.Agents.Bunker.CredentialDir}
-		masterValue, err := credentials.Load(config.Agents.Bunker.MasterKeyRef)
-		if err != nil {
-			instance.Events.Close()
-			return nil, fmt.Errorf("load agent bunker master key: %w", err)
-		}
-		masterKey, err := keywrap.ParseMasterKey(masterValue)
-		clear(masterValue)
-		if err != nil {
-			instance.Events.Close()
-			return nil, err
-		}
-		wrapper, err := keywrap.NewAESWrapper(config.Agents.Bunker.MasterKeyVersion, masterKey)
-		clear(masterKey)
-		if err != nil {
-			instance.Events.Close()
-			return nil, err
-		}
-		store, err := agentbunker.NewSQLStore(GetDb(), events.Schema.Name)
-		if err != nil {
-			instance.Events.Close()
-			return nil, err
-		}
-		instance.AgentBunker, err = agentbunker.NewService(agentbunker.Config{
-			PublicURL:             config.Agents.Bunker.PublicURL,
-			GitPublicURL:          config.Git.PublicURL,
-			AllowedBrowserOrigins: config.Agents.Bunker.AllowedBrowserOrigins,
-			InvitationLifetime:    config.AgentBunkerInvitationLifetime(),
-			MaxActivePerOwner:     config.Agents.Bunker.MaxActivePerOwner,
-			MaxPendingPerOwner:    config.Agents.Bunker.MaxPendingPerOwner,
-			CreationsPerHour:      config.Agents.Bunker.CreationsPerHour,
-			RequestsPerMinute:     config.Agents.Bunker.RequestsPerMinute,
-			RelayPubkey:           self,
-		}, store, wrapper)
-		if err != nil {
-			instance.Events.Close()
-			return nil, err
-		}
-		instance.AgentBunker.AdmitOwner = func(_ context.Context, pubkey nostr.PubKey) bool {
-			return !instance.Management.PubkeyIsBanned(pubkey) && (config.Policy.Open || instance.Management.IsMember(pubkey))
-		}
-		instance.AgentBunker.EventByID = func(id nostr.ID) *nostr.Event {
-			for event := range instance.Events.QueryEvents(nostr.Filter{IDs: []nostr.ID{id}}, 1) {
-				result := event
-				return &result
-			}
-			return nil
-		}
-		instance.AgentBunker.IsMember = instance.Groups.IsMember
-		instance.AgentBunker.PersistEvent = func(event nostr.Event) error {
-			deleted, err := instance.Events.ReplaceEvent(event)
-			if err != nil && !errors.Is(err, eventstore.ErrDupEvent) {
-				return err
-			}
-			for _, old := range deleted {
-				instance.Agents.ForgetStored(old)
-			}
-			instance.Agents.RememberStored(event)
-			instance.Relay.BroadcastEvent(event)
-			return nil
-		}
-		instance.AgentBunker.CurrentEvent = func(kind nostr.Kind, author nostr.PubKey, d string) *nostr.Event {
-			filter := nostr.Filter{Kinds: []nostr.Kind{kind}, Authors: []nostr.PubKey{author}}
-			if d != "" {
-				filter.Tags = nostr.TagMap{"d": []string{d}}
-			}
-			for event := range instance.Events.QueryEvents(filter, 1) {
-				result := event
-				return &result
-			}
-			return nil
-		}
-		instance.Agents.managedResolver = instance.AgentBunker.VerifyActiveOwnership
-		instance.Relay.Info.AddSupportedNIP("46")
-		instance.Relay.OverwriteRelayInformation = func(_ context.Context, _ *http.Request, info nip11.RelayInformationDocument) nip11.RelayInformationDocument {
-			if info.Malformed == nil {
-				info.Malformed = map[string]any{}
-			}
-			info.Malformed["lapis_managed_agents"] = instance.AgentBunker.NIP11()
-			info.Malformed["lapis_runtime_snapshots"] = 1
-			return info
-		}
-	}
-
 	if config.Auth.Enabled {
-		credentials := githubforge.RuntimeCredentials{SecretDir: config.Auth.CredentialDir}
+		credentials := authn.RuntimeCredentials{SecretDir: config.Auth.CredentialDir}
 		masterValue, err := credentials.Load(config.Auth.MasterKeyRef)
 		if err != nil {
 			instance.Events.Close()
@@ -345,92 +247,6 @@ func MakeInstance(ctx context.Context, filename string) (*Instance, error) {
 
 	instance.Management.WarmCaches()
 	instance.Groups.WarmCaches()
-	for event := range instance.Events.QueryEvents(nostr.Filter{Kinds: []nostr.Kind{nostr.KindProfileMetadata}}, 0) {
-		instance.Agents.RememberStored(event)
-	}
-
-	if config.Git.Enabled {
-		forgeRegistry := forge.NewRegistry()
-		instance.GitForge = NewGitForgePolicyWithRegistry(ctx, config, events, groups, instance.ProjectTasks, forgeRegistry)
-		instance.GitForge.IsManagedAgent = instance.Agents.IsKnownActiveAgent
-		if instance.Auth != nil {
-			instance.GitForge.UserCredentialMode = instance.Auth.GitHubCredentialMode
-		}
-		if strings.TrimSpace(config.Git.BackendURL) != "" {
-			serviceToken := strings.TrimSpace(os.Getenv("WALGIT_RELAY_TOKEN"))
-			webhookSecret := strings.TrimSpace(os.Getenv("WALGIT_WEBHOOK_SECRET"))
-			if serviceToken == "" {
-				instance.Events.Close()
-				return nil, fmt.Errorf("WALGIT_RELAY_TOKEN is required when the WalGit backend is enabled")
-			}
-			if webhookSecret == "" {
-				instance.Events.Close()
-				return nil, fmt.Errorf("WALGIT_WEBHOOK_SECRET is required when the WalGit backend is enabled")
-			}
-			backend, err := gitforge.NewWalGitBackend(config.Git.BackendURL, serviceToken)
-			if err != nil {
-				instance.Events.Close()
-				return nil, err
-			}
-			if err := forgeRegistry.RegisterGit(gitforge.NewWalGitAdapter(backend)); err != nil {
-				instance.Events.Close()
-				return nil, err
-			}
-			instance.GitForge.WebhookSecret = webhookSecret
-		}
-		if config.GitHub.Enabled {
-			credentials := githubforge.RuntimeCredentials{SecretDir: config.GitHub.CredentialDir}
-			backend, err := githubforge.New(instance.GitForge, credentials, nil)
-			if err != nil {
-				instance.Events.Close()
-				return nil, err
-			}
-			if instance.Auth != nil {
-				backend.SetUserTokenResolver(instance.Auth)
-			}
-			if err := forgeRegistry.RegisterGit(backend); err != nil {
-				instance.Events.Close()
-				return nil, err
-			}
-			if err := forgeRegistry.RegisterCollaboration(backend); err != nil {
-				instance.Events.Close()
-				return nil, err
-			}
-			if err := forgeRegistry.RegisterMirror(backend); err != nil {
-				instance.Events.Close()
-				return nil, err
-			}
-			if err := forgeRegistry.RegisterGitReplicationTarget(backend); err != nil {
-				instance.Events.Close()
-				return nil, err
-			}
-			if err := forgeRegistry.RegisterCI(backend); err != nil {
-				instance.Events.Close()
-				return nil, err
-			}
-			instance.GitForge.GitHub = backend
-			instance.GitForge.Credentials = credentials
-			instance.GitForge.EventSource = backend
-		}
-		instance.GitForge.PersistEvent = func(persistCtx context.Context, event nostr.Event) error {
-			if err := instance.Events.SaveEvent(event); err != nil && !errors.Is(err, eventstore.ErrDupEvent) {
-				return err
-			}
-			if err := instance.ProjectTasks.Remember(persistCtx, event); err != nil {
-				return err
-			}
-			if err := instance.GitForge.Remember(persistCtx, event); err != nil {
-				return err
-			}
-			instance.Relay.BroadcastEvent(event)
-			return nil
-		}
-		if err := instance.GitForge.Start(); err != nil {
-			instance.GitForge.Close()
-			instance.Events.Close()
-			return nil, fmt.Errorf("start Git repository reconciliation: %w", err)
-		}
-	}
 
 	// Enable extra functionality
 
@@ -485,9 +301,6 @@ func MakeInstance(ctx context.Context, filename string) (*Instance, error) {
 }
 
 func (instance *Instance) Cleanup() {
-	if instance.GitForge != nil {
-		instance.GitForge.Close()
-	}
 	instance.Events.Close()
 }
 
@@ -496,8 +309,7 @@ func (instance *Instance) Cleanup() {
 func (instance *Instance) StripSignature(ctx context.Context, event nostr.Event) nostr.Event {
 	pubkey, _ := authenticatedPubkey(ctx)
 
-	if instance.Config.Policy.StripSignatures && !instance.Config.CanManage(pubkey) &&
-		(instance.Agents == nil || !instance.Agents.PreserveSignature(event)) {
+	if instance.Config.Policy.StripSignatures && !instance.Config.CanManage(pubkey) {
 		var zeroSig [64]byte
 		event.Sig = zeroSig
 	}
@@ -519,8 +331,7 @@ func (instance *Instance) AllowRecipientEvent(event nostr.Event) bool {
 		if len(recipientTag) >= 2 {
 			pubkey, err := nostr.PubKeyFromHex(recipientTag[1])
 
-			if err == nil && (instance.Management.IsMember(pubkey) ||
-				(instance.Agents != nil && instance.Agents.IsKnownActiveAgent(pubkey))) {
+			if err == nil && instance.Management.IsMember(pubkey) {
 				return true
 			}
 		}
@@ -608,15 +419,12 @@ func (instance *Instance) OnDisconnect(ctx context.Context) {
 	if instance.Presence != nil {
 		instance.Presence.Disconnect(ctx)
 	}
-	if instance.Agents != nil {
-		instance.Agents.OnDisconnect(ctx)
-	}
 }
 
 func (instance *Instance) PreventBroadcast(ws *khatru.WebSocket, filter nostr.Filter, event nostr.Event) bool {
 	if event.Kind == protocol.KindPresence {
 		reader, ok := khatru.GetAuthed(ws.Context)
-		if !ok || (!instance.Config.Policy.Open && !instance.Agents.IsRelayMember(ws.Context, reader)) || instance.Management.PubkeyIsBanned(reader) {
+		if !ok || (!instance.Config.Policy.Open && !instance.Management.IsMember(reader)) || instance.Management.PubkeyIsBanned(reader) {
 			return true
 		}
 	}
@@ -631,13 +439,10 @@ func (instance *Instance) PreventBroadcast(ws *khatru.WebSocket, filter nostr.Fi
 		}
 		return !instance.Config.Policy.AnonymousRead || !instance.CanAnonymousRead(event)
 	}
-	if instance.Agents != nil && !instance.Agents.CanRead(pubkey, event) {
+	if instance.Groups.IsGroupEvent(event) && !isMembershipNotification(event.Kind) && !instance.Groups.CanRead(pubkey, event) {
 		return true
 	}
-	if instance.Groups.IsGroupEvent(event) && !isMembershipNotification(event.Kind) && !protocol.IsGlobalOnly(event.Kind) && !instance.Groups.CanRead(pubkey, event) {
-		return true
-	}
-	return instance.ProjectTasks != nil && !instance.ProjectTasks.CanRead(ws.Context, pubkey, event)
+	return false
 }
 
 func (instance *Instance) StoreEvent(ctx context.Context, event nostr.Event) error {
@@ -666,7 +471,7 @@ func (instance *Instance) OnRequest(ctx context.Context, filter nostr.Filter) (r
 	}
 
 	// If open policy, allow all authenticated users; otherwise require membership
-	if !instance.Config.Policy.Open && (instance.Agents == nil || !instance.Agents.IsRelayMember(ctx, pubkey)) {
+	if !instance.Config.Policy.Open && !instance.Management.IsMember(pubkey) {
 		return true, "restricted: you are not a member of this relay"
 	}
 
@@ -696,19 +501,13 @@ func (instance *Instance) queryStored(ctx context.Context, filter nostr.Filter, 
 				if event.Kind == RELAY_INVITE || instance.IsInternalEvent(event) || instance.IsWriteOnlyEvent(event) {
 					return false
 				}
-				if instance.ProjectTasks != nil && instance.ProjectTasks.IsTombstoned(ctx, event) {
-					return false
-				}
 				if !authenticated {
 					return !isMembershipNotification(event.Kind) && instance.Config.Policy.AnonymousRead && instance.CanAnonymousRead(event)
 				}
-				if instance.Agents != nil && !instance.Agents.CanRead(pubkey, event) {
+				if instance.Groups.IsGroupEvent(event) && !isMembershipNotification(event.Kind) && !instance.Groups.CanRead(pubkey, event) {
 					return false
 				}
-				if instance.Groups.IsGroupEvent(event) && !isMembershipNotification(event.Kind) && !protocol.IsGlobalOnly(event.Kind) && !instance.Groups.CanRead(pubkey, event) {
-					return false
-				}
-				return instance.ProjectTasks == nil || instance.ProjectTasks.CanRead(ctx, pubkey, event)
+				return true
 			}
 
 			if slices.Contains(filter.Kinds, RELAY_INVITE) && instance.Config.CanInvite(pubkey) {
@@ -724,51 +523,10 @@ func (instance *Instance) queryStored(ctx context.Context, filter nostr.Filter, 
 				}
 			}
 
-			personaMayMatch := len(filter.Kinds) == 0 || slices.Contains(filter.Kinds, protocol.KindPersona)
-			if !personaMayMatch {
-				// Authorization may query the same pool; close this bounded page first.
-				for _, event := range slices.Collect(instance.Events.QueryEventsBefore(ctx, filter, beforeID, 1000)) {
-					if visible(event) && !yield(instance.StripSignature(ctx, event)) {
-						return
-					}
-				}
-				return
-			}
-
-			// Persona visibility depends on the authenticated reader and the current
-			// owner-to-instance link. Scan storage pages until the requested number
-			// of authorized rows has been produced so newer private personas cannot
-			// consume the client's limit and hide an older visible head.
-			if filter.LimitZero {
-				return
-			}
-			requested := filter.Limit
-			if requested <= 0 || requested > 1000 {
-				requested = 1000
-			}
-			scanFilter := filter
-			scanFilter.Limit = 1000
-			cursor := beforeID
-			delivered := 0
-			for delivered < requested {
-				scanned := 0
-				var last nostr.Event
-				for _, event := range slices.Collect(instance.Events.QueryEventsBefore(ctx, scanFilter, cursor, 1000)) {
-					scanned++
-					last = event
-					if !visible(event) {
-						continue
-					}
-					delivered++
-					if !yield(instance.StripSignature(ctx, event)) || delivered >= requested {
-						return
-					}
-				}
-				if scanned < scanFilter.Limit || last.ID == (nostr.ID{}) {
+			for _, event := range slices.Collect(instance.Events.QueryEventsBefore(ctx, filter, beforeID, 1000)) {
+				if visible(event) && !yield(instance.StripSignature(ctx, event)) {
 					return
 				}
-				scanFilter.Until = last.CreatedAt
-				cursor = last.ID.Hex()
 			}
 		}
 	}
@@ -785,9 +543,6 @@ func (instance *Instance) CanAnonymousRead(event nostr.Event) bool {
 		return instance.Config.Policy.KeytrStorage && validKeytrRecord(event)
 	}
 	if event.Kind == nostr.KindProfileMetadata || event.Kind == nostr.KindEmojiList || event.Kind == nostr.KindEmojiSets {
-		return true
-	}
-	if instance.ProjectTasks != nil && instance.ProjectTasks.CanAnonymousRead(instance.Ctx, event) {
 		return true
 	}
 	if !instance.Groups.IsGroupEvent(event) {
@@ -840,14 +595,8 @@ func (instance *Instance) OnEvent(ctx context.Context, event nostr.Event) (rejec
 		return instance.Management.ValidateJoinRequest(event)
 	}
 
-	if instance.Agents != nil {
-		if reason := instance.Agents.CheckWrite(ctx, event); reason != "" {
-			return true, reason
-		}
-	}
-
 	// If open policy, allow all authenticated users; otherwise require membership
-	if !instance.Config.Policy.Open && (instance.Agents == nil || !instance.Agents.IsRelayMember(ctx, pubkey)) {
+	if !instance.Config.Policy.Open && !instance.Management.IsMember(pubkey) {
 		return true, "restricted: you are not a member of this relay"
 	}
 
@@ -862,7 +611,7 @@ func (instance *Instance) OnEvent(ctx context.Context, event nostr.Event) (rejec
 		return true, "invalid: " + err.Error()
 	}
 
-	if instance.Groups.IsGroupEvent(event) && !protocol.IsGlobalOnly(event.Kind) {
+	if instance.Groups.IsGroupEvent(event) {
 		handled, registryReason := instance.Registry.CheckWrite(event)
 		if registryReason != "" {
 			return true, registryReason
@@ -871,17 +620,6 @@ func (instance *Instance) OnEvent(ctx context.Context, event nostr.Event) (rejec
 			if err := instance.Groups.CheckWrite(event); err != "" {
 				return true, err
 			}
-		}
-	}
-
-	if instance.ProjectTasks != nil {
-		if _, reason := instance.ProjectTasks.CheckWrite(ctx, event); reason != "" {
-			return true, reason
-		}
-	}
-	if instance.GitForge != nil {
-		if _, reason := instance.GitForge.CheckWrite(event); reason != "" {
-			return true, reason
 		}
 	}
 
@@ -899,19 +637,6 @@ func (instance *Instance) OnEventSaved(ctx context.Context, event nostr.Event) {
 		}
 		if err := instance.Blossom.projectRegistryReferences(ctx, event); err != nil {
 			log.Printf("Failed to project registry asset references for event %s: %v", event.ID.Hex(), err)
-		}
-	}
-	if instance.Agents != nil {
-		instance.Agents.RememberStored(event)
-	}
-	if instance.ProjectTasks != nil {
-		if err := instance.ProjectTasks.Remember(instance.Ctx, event); err != nil {
-			log.Printf("Failed to persist project/task scope for event %s: %v", event.ID.Hex(), err)
-		}
-	}
-	if instance.GitForge != nil {
-		if err := instance.GitForge.Remember(instance.Ctx, event); err != nil {
-			log.Printf("Failed to persist Git repository intent for event %s: %v", event.ID.Hex(), err)
 		}
 	}
 
@@ -1046,9 +771,6 @@ func (instance *Instance) OnEventDeleted(ctx context.Context, event nostr.Event)
 			log.Printf("Failed to rebuild registry asset references after event %s: %v", event.ID.Hex(), err)
 		}
 	}
-	if instance.Agents != nil {
-		instance.Agents.ForgetStored(event)
-	}
 }
 
 func (instance *Instance) OnEphemeralEvent(ctx context.Context, event nostr.Event) error {
@@ -1067,6 +789,34 @@ func (instance *Instance) OnEphemeralEvent(ctx context.Context, event nostr.Even
 
 func isMembershipNotification(kind nostr.Kind) bool {
 	return kind == protocol.KindMemberAddedNotification || kind == protocol.KindMemberRemovedNotification
+}
+
+func exactOptionalTag(tags nostr.Tags, name string) (string, error) {
+	var value string
+	count := 0
+	for _, tag := range tags {
+		if len(tag) == 0 || tag[0] != name {
+			continue
+		}
+		if len(tag) != 2 || tag[1] == "" {
+			return "", fmt.Errorf("%s tag must contain exactly one value", name)
+		}
+		count++
+		value = tag[1]
+	}
+	if count > 1 {
+		return "", fmt.Errorf("event has multiple %s tags", name)
+	}
+	return value, nil
+}
+
+func membershipNotificationContent(added bool, channel string, actor nostr.PubKey) string {
+	eventType := "member_removed"
+	if added {
+		eventType = "member_added"
+	}
+	content, _ := json.Marshal(map[string]string{"type": eventType, "channel_id": channel, "actor": actor.Hex()})
+	return string(content)
 }
 
 func (instance *Instance) emitMembershipNotification(added bool, channel string, target, actor nostr.PubKey) error {

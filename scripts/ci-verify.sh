@@ -5,7 +5,7 @@ repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_root"
 
 # Scan repository sources only. A mounted Go module cache must not fail CI.
-unformatted=$(gofmt -l -s cmd internal modules zooid testdata)
+unformatted=$(gofmt -l -s cmd internal modules zooid)
 if [ -n "$unformatted" ]; then
 	echo "The following files need gofmt -s:"
 	echo "$unformatted"
