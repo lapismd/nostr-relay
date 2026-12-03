@@ -10,7 +10,7 @@ docker build --file Dockerfile --target relay --tag "$CANDIDATE_IMAGE" .
 
 docker run --rm \
 	--read-only \
-	--tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g,mode=1777 \
+	--tmpfs /tmp:rw,noexec,nosuid,nodev,size=4g,mode=1777 \
 	--cap-drop ALL \
 	--security-opt no-new-privileges \
 	--volume /var/run/docker.sock:/var/run/docker.sock:ro \
